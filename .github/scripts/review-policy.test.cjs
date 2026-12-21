@@ -85,6 +85,55 @@ test("outstanding change requests block outsiders until the reviewer approves", 
   );
 });
 
+test("a workflow completion checks current PR heads and skips reviews for members", async () => {
+  const statuses = [];
+  const pulls = {
+    list() {},
+    listReviews() {},
+  };
+  const github = {
+    rest: {
+      pulls,
+      repos: { createCommitStatus: async (status) => statuses.push(status) },
+    },
+    paginate: async (method, params) => {
+      if (method === pulls.list) {
+        assert.equal(params.state, "open");
+        assert.equal(params.base, "main");
+        return [
+          { ...pull, author_association: "MEMBER", head: { sha: "member" } },
+          { ...pull, number: 7, head: { sha: "external" } },
+        ];
+      }
+      assert.equal(method, pulls.listReviews);
+      assert.equal(params.pull_number, 7);
+      return [];
+    },
+  };
+  await run({
+    github,
+    context: {
+      repo: { owner: "aredotna", repo: "mcp" },
+      payload: {
+        repository: { default_branch: "main" },
+        workflow_run: { head_sha: "stale" },
+      },
+      serverUrl: "https://github.com",
+      runId: 1,
+    },
+    core: { info() {}, error: assert.fail, setFailed: assert.fail },
+  });
+  assert.deepEqual(
+    statuses.map(({ sha, state }) => [sha, state]),
+    [
+      ["member", "pending"],
+      ["member", "success"],
+      ["external", "pending"],
+      ["external", "failure"],
+    ],
+  );
+});
+
 test("an API failure leaves an error status, never success", async () => {
   const statuses = [];
   let failed = false;
@@ -103,7 +152,7 @@ test("an API failure leaves an error status, never success", async () => {
       repo: { owner: "aredotna", repo: "mcp" },
       payload: {
         repository: { default_branch: "main" },
-        pull_request: { number: 6 },
+        inputs: { pull_request_number: "6" },
       },
       serverUrl: "https://github.com",
       runId: 1,

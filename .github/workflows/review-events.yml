@@ -1,6 +1,9 @@
 name: PR review events
 
 on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
   pull_request_review:
     types: [submitted, edited, dismissed]
 
@@ -10,6 +13,5 @@ jobs:
   signal:
     runs-on: ubuntu-latest
     steps:
-      # Fork review events have a read-only token. The default-branch
-      # Review policy workflow rechecks GitHub's review data on completion.
-      - run: echo "Review changed; requesting a policy recheck."
+      # Only the default-branch Review policy workflow can write statuses.
+      - run: echo "PR or review changed. Requesting a policy recheck."

@@ -1,9 +1,6 @@
 name: Review policy
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review, edited]
   workflow_run:
     workflows: [PR review events]
     types: [completed]
