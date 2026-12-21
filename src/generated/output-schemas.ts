@@ -1627,13 +1627,13 @@ const definitions = {
   UserBadge: {
     type: "string",
     description:
-      "Denotes plan or other distinction:\n- `staff`: Are.na staff member\n- `investor`: Investor\n- `supporter`: Supporter subscriber\n- `premium`: Premium subscriber\n",
+      "Denotes plan or other distinction:\n- `staff`: Are.na staff member\n- `investor`: Investor\n- `supporter`: Plus Plus subscriber (formerly called Supporter; wire value kept as `supporter` for backwards compatibility)\n- `premium`: Premium subscriber\n",
     enum: ["staff", "investor", "supporter", "premium"],
   },
   UserTier: {
     type: "string",
     description:
-      "User subscription tier:\n- `guest`: Unauthenticated user\n- `free`: Free account\n- `premium`: Premium subscriber\n- `supporter`: Supporter tier\n",
+      "User subscription tier:\n- `guest`: Unauthenticated user\n- `free`: Free account\n- `premium`: Premium subscriber\n- `supporter`: Plus Plus tier (formerly called Supporter; equivalent to Plus Plus and includes staff and investors; wire value kept as `supporter` for backwards compatibility)\n",
     enum: ["guest", "free", "premium", "supporter"],
   },
   UserCounts: {

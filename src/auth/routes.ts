@@ -12,6 +12,7 @@ import {
 } from "./clients";
 import { normalizeScope } from "./scopes";
 import { consentPage } from "./consent";
+import { userAgent } from "../identity";
 
 const ARENA_AUTHORIZE_URL = "https://www.are.na/oauth/authorize";
 const ARENA_TOKEN_URL = "https://api.are.na/v3/oauth/token";
@@ -303,7 +304,7 @@ oauthRoutes.get("/callback", async (c) => {
   try {
     const response = await fetch(ARENA_TOKEN_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "User-Agent": userAgent },
       body: JSON.stringify({
         grant_type: "authorization_code",
         client_id: c.env.ARENA_OAUTH_CLIENT_ID,

@@ -8,6 +8,188 @@ import {
 } from "../lib/tool-helpers";
 import { outputSchemas } from "./output-schemas";
 
+export const searchInputSchema = {
+  query: z
+    .string()
+    .optional()
+    .describe(
+      "The search query string. Supports full-text search across titles,\ndescriptions, and content. Use `*` as a wildcard to match everything\n(useful when filtering by type, scope, or extension).\n",
+    ),
+  type: z
+    .array(
+      z.enum([
+        "All",
+        "Text",
+        "Image",
+        "Link",
+        "Attachment",
+        "Embed",
+        "Channel",
+        "Block",
+        "User",
+        "Group",
+      ]),
+    )
+    .optional()
+    .describe(
+      "Filter results by content type. Accepts comma-separated values.\n- Block subtypes: `Text`, `Image`, `Link`, `Attachment`, `Embed`\n- Aggregate types: `Block` (all block types), `Channel`, `User`, `Group`\n- `All` returns everything (default behavior)\n",
+    ),
+  scope: z
+    .enum(["all", "my", "following"])
+    .optional()
+    .describe("Limit search to a specific context."),
+  user_id: z
+    .number()
+    .int()
+    .optional()
+    .describe("Limit search to a specific user's content."),
+  group_id: z
+    .number()
+    .int()
+    .optional()
+    .describe("Limit search to a specific group's content."),
+  channel_id: z
+    .number()
+    .int()
+    .optional()
+    .describe("Limit search to a specific channel's content."),
+  ext: z
+    .array(
+      z.enum([
+        "aac",
+        "ai",
+        "aiff",
+        "avi",
+        "avif",
+        "bmp",
+        "csv",
+        "doc",
+        "docx",
+        "eps",
+        "epub",
+        "fla",
+        "flac",
+        "gif",
+        "h264",
+        "heic",
+        "heif",
+        "ind",
+        "indd",
+        "jpeg",
+        "jpg",
+        "key",
+        "kml",
+        "kmz",
+        "latex",
+        "m4a",
+        "m4v",
+        "ma",
+        "markdown",
+        "mb",
+        "md",
+        "mid",
+        "midi",
+        "mkv",
+        "mov",
+        "mp3",
+        "mp4",
+        "mp4v",
+        "mpeg",
+        "mpg",
+        "mpg4",
+        "numbers",
+        "oga",
+        "ogg",
+        "ogv",
+        "otf",
+        "pages",
+        "pdf",
+        "pgp",
+        "png",
+        "ppt",
+        "pptx",
+        "psd",
+        "svg",
+        "swa",
+        "swf",
+        "tex",
+        "texi",
+        "texinfo",
+        "tfm",
+        "tif",
+        "tiff",
+        "torrent",
+        "ttc",
+        "ttf",
+        "txt",
+        "wav",
+        "webm",
+        "webp",
+        "wma",
+        "woff",
+        "woff2",
+        "xls",
+        "xlsx",
+        "xlt",
+      ]),
+    )
+    .optional()
+    .describe(
+      "Filter results by file extension. Accepts comma-separated values.\nOnly applies to Attachment and Image block types. Common extensions\ninclude: pdf, jpg, png, gif, mp4, mp3, doc, xls, etc.\n",
+    ),
+  metadata: z
+    .record(z.union([z.string(), z.array(z.string()).max(20)]))
+    .refine(
+      (value) => Object.keys(value).length <= 10,
+      "Expected at most 10 keys",
+    )
+    .optional()
+    .describe(
+      "Filter blocks and channels by exact custom metadata key/value pairs.\nDifferent keys are combined with AND. Multiple values for one key\nare combined with OR. Keys may contain only letters, numbers, and\nunderscores. Up to 10 keys and 20 values per key are accepted.\n",
+    ),
+  sort: z
+    .enum([
+      "score_desc",
+      "created_at_desc",
+      "created_at_asc",
+      "updated_at_desc",
+      "updated_at_asc",
+      "name_asc",
+      "name_desc",
+      "connections_count_desc",
+      "random",
+    ])
+    .optional()
+    .describe(
+      "Sort by relevance, date, name, or popularity. Defaults to `score_desc`.\nUse `random` with `seed` for reproducible random ordering.\n",
+    ),
+  after: z
+    .string()
+    .optional()
+    .describe(
+      "Filter to only return results updated after this timestamp.\nUseful for incremental syncing or finding recently modified content.\nFormat: ISO 8601 datetime string.\n",
+    ),
+  seed: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      "Random seed for reproducible random ordering. Only used when\n`sort=random`. Providing the same seed will return results in\nthe same order, useful for pagination through random results.\n",
+    ),
+  page: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("Page number for pagination"),
+  per: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("Number of items per page (max 100)"),
+};
 export function registerGeneratedTools(server: ToolRegistry): void {
   server.registerTool(
     "presignUpload",
@@ -57,6 +239,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
           .describe("Optional description (supports markdown)"),
         original_source_url: z
           .string()
+          .url()
           .optional()
           .describe("Original source URL for attribution"),
         original_source_title: z
@@ -69,14 +252,25 @@ export function registerGeneratedTools(server: ToolRegistry): void {
           .describe("Alt text for images (accessibility)"),
         cover_url: z
           .string()
+          .url()
           .optional()
           .describe(
             "Optional cover image URL to use as the visual preview for Link, Attachment, and Embed blocks (overrides the auto-generated screenshot/thumbnail). Ignored for Image and Text blocks.",
           ),
         metadata: z
           .record(z.union([z.string().max(2000), z.number(), z.boolean()]))
+          .refine(
+            (value) => Object.keys(value).length <= 50,
+            "Expected at most 50 keys",
+          )
           .optional()
           .describe("Custom key-value metadata to set on the new block."),
+        silent: z
+          .boolean()
+          .optional()
+          .describe(
+            "Create all connections without posting activity to the feed.",
+          ),
         channel_ids: z
           .array(z.union([z.number().int(), z.string()]))
           .min(1)
@@ -106,6 +300,10 @@ export function registerGeneratedTools(server: ToolRegistry): void {
                 .record(
                   z.union([z.string().max(2000), z.number(), z.boolean()]),
                 )
+                .refine(
+                  (value) => Object.keys(value).length <= 50,
+                  "Expected at most 50 keys",
+                )
                 .optional()
                 .describe("Connection metadata for this specific connection."),
             }),
@@ -131,6 +329,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
             alt_text: args["alt_text"],
             cover_url: args["cover_url"],
             metadata: args["metadata"],
+            silent: args["silent"],
             channel_ids: args["channel_ids"],
             insert_at: args["insert_at"],
             channels: args["channels"],
@@ -170,6 +369,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
                 .describe("Optional description (supports markdown)"),
               original_source_url: z
                 .string()
+                .url()
                 .optional()
                 .describe("Original source URL for attribution"),
               original_source_title: z
@@ -182,6 +382,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
                 .describe("Alt text for images (accessibility)"),
               cover_url: z
                 .string()
+                .url()
                 .optional()
                 .describe(
                   "Optional cover image URL to use as the visual preview for Link, Attachment, and Embed blocks (overrides the auto-generated screenshot/thumbnail). Ignored for Image and Text blocks.",
@@ -189,6 +390,10 @@ export function registerGeneratedTools(server: ToolRegistry): void {
               metadata: z
                 .record(
                   z.union([z.string().max(2000), z.number(), z.boolean()]),
+                )
+                .refine(
+                  (value) => Object.keys(value).length <= 50,
+                  "Expected at most 50 keys",
                 )
                 .optional()
                 .describe("Custom key-value metadata to set on the new block."),
@@ -281,9 +486,21 @@ export function registerGeneratedTools(server: ToolRegistry): void {
           .string()
           .optional()
           .describe("Alt text for images (for Image blocks)"),
+        cover_url: z
+          .string()
+          .url()
+          .regex(new RegExp("^https?://"))
+          .optional()
+          .describe(
+            "Image URL (http or https) to use as the block's cover (replaces its screenshot/thumbnail).\nSupported for Link, Attachment, and Embed blocks, and requires Are.na Premium;\notherwise returns 403. Omit to leave the cover unchanged.\n\nThe image is replaced in the background: the response returns the block in the\n`processing` state, and its image updates once processing completes.\n",
+          ),
         metadata: z
           .record(
             z.union([z.string().max(2000), z.number(), z.boolean(), z.null()]),
+          )
+          .refine(
+            (value) => Object.keys(value).length <= 50,
+            "Expected at most 50 keys",
           )
           .optional()
           .describe(
@@ -303,6 +520,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
             description: args["description"],
             content: args["content"],
             alt_text: args["alt_text"],
+            cover_url: args["cover_url"],
             metadata: args["metadata"],
           },
         } as any);
@@ -481,6 +699,10 @@ export function registerGeneratedTools(server: ToolRegistry): void {
           ),
         metadata: z
           .record(z.union([z.string().max(2000), z.number(), z.boolean()]))
+          .refine(
+            (value) => Object.keys(value).length <= 50,
+            "Expected at most 50 keys",
+          )
           .optional()
           .describe("Custom key-value metadata to set on the new channel."),
       },
@@ -560,6 +782,10 @@ export function registerGeneratedTools(server: ToolRegistry): void {
           .record(
             z.union([z.string().max(2000), z.number(), z.boolean(), z.null()]),
           )
+          .refine(
+            (value) => Object.keys(value).length <= 50,
+            "Expected at most 50 keys",
+          )
           .optional()
           .describe(
             "Custom key-value metadata. Uses merge semantics: new keys are added,\nexisting keys are updated, keys set to null are removed.\n",
@@ -622,6 +848,12 @@ export function registerGeneratedTools(server: ToolRegistry): void {
         connectable_type: z
           .enum(["Block", "Channel"])
           .describe("Type of the connectable."),
+        silent: z
+          .boolean()
+          .optional()
+          .describe(
+            "Create all connections without posting activity to the feed.",
+          ),
         channel_ids: z
           .array(z.union([z.number().int(), z.string()]))
           .min(1)
@@ -651,6 +883,10 @@ export function registerGeneratedTools(server: ToolRegistry): void {
                 .record(
                   z.union([z.string().max(2000), z.number(), z.boolean()]),
                 )
+                .refine(
+                  (value) => Object.keys(value).length <= 50,
+                  "Expected at most 50 keys",
+                )
                 .optional()
                 .describe("Connection metadata for this specific connection."),
             }),
@@ -670,6 +906,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
           body: {
             connectable_id: args["connectable_id"],
             connectable_type: args["connectable_type"],
+            silent: args["silent"],
             channel_ids: args["channel_ids"],
             position: args["position"],
             channels: args["channels"],
@@ -713,6 +950,10 @@ export function registerGeneratedTools(server: ToolRegistry): void {
         metadata: z
           .record(
             z.union([z.string().max(2000), z.number(), z.boolean(), z.null()]),
+          )
+          .refine(
+            (value) => Object.keys(value).length <= 50,
+            "Expected at most 50 keys",
           )
           .optional()
           .describe(
@@ -1350,6 +1591,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
           .describe("Group description (supports markdown)"),
         avatar_url: z
           .string()
+          .url()
           .optional()
           .describe("URL of an avatar image to fetch asynchronously."),
         default_role: z
@@ -1416,6 +1658,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
           ),
         avatar_url: z
           .string()
+          .url()
           .optional()
           .describe("URL of an avatar image to fetch asynchronously."),
         default_role: z
@@ -1901,171 +2144,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
     {
       description:
         "Search across Are.na — Search across blocks, channels, users, and groups.",
-      inputSchema: {
-        query: z
-          .string()
-          .optional()
-          .describe(
-            "The search query string. Supports full-text search across titles,\ndescriptions, and content. Use `*` as a wildcard to match everything\n(useful when filtering by type, scope, or extension).\n",
-          ),
-        type: z
-          .array(
-            z.enum([
-              "All",
-              "Text",
-              "Image",
-              "Link",
-              "Attachment",
-              "Embed",
-              "Channel",
-              "Block",
-              "User",
-              "Group",
-            ]),
-          )
-          .optional()
-          .describe(
-            "Filter results by content type. Accepts comma-separated values.\n- Block subtypes: `Text`, `Image`, `Link`, `Attachment`, `Embed`\n- Aggregate types: `Block` (all block types), `Channel`, `User`, `Group`\n- `All` returns everything (default behavior)\n",
-          ),
-        scope: z
-          .enum(["all", "my", "following"])
-          .optional()
-          .describe("Limit search to a specific context."),
-        user_id: z
-          .number()
-          .int()
-          .optional()
-          .describe("Limit search to a specific user's content."),
-        group_id: z
-          .number()
-          .int()
-          .optional()
-          .describe("Limit search to a specific group's content."),
-        channel_id: z
-          .number()
-          .int()
-          .optional()
-          .describe("Limit search to a specific channel's content."),
-        ext: z
-          .array(
-            z.enum([
-              "aac",
-              "ai",
-              "aiff",
-              "avi",
-              "avif",
-              "bmp",
-              "csv",
-              "doc",
-              "docx",
-              "eps",
-              "epub",
-              "fla",
-              "gif",
-              "h264",
-              "heic",
-              "heif",
-              "ind",
-              "indd",
-              "jpeg",
-              "jpg",
-              "key",
-              "kml",
-              "kmz",
-              "latex",
-              "m4a",
-              "ma",
-              "mb",
-              "mid",
-              "midi",
-              "mov",
-              "mp3",
-              "mp4",
-              "mp4v",
-              "mpeg",
-              "mpg",
-              "mpg4",
-              "numbers",
-              "oga",
-              "ogg",
-              "ogv",
-              "otf",
-              "pages",
-              "pdf",
-              "pgp",
-              "png",
-              "ppt",
-              "pptx",
-              "psd",
-              "svg",
-              "swa",
-              "swf",
-              "tex",
-              "texi",
-              "texinfo",
-              "tfm",
-              "tif",
-              "tiff",
-              "torrent",
-              "ttc",
-              "ttf",
-              "txt",
-              "wav",
-              "webm",
-              "webp",
-              "wma",
-              "xls",
-              "xlsx",
-              "xlt",
-            ]),
-          )
-          .optional()
-          .describe(
-            "Filter results by file extension. Accepts comma-separated values.\nOnly applies to Attachment and Image block types. Common extensions\ninclude: pdf, jpg, png, gif, mp4, mp3, doc, xls, etc.\n",
-          ),
-        sort: z
-          .enum([
-            "score_desc",
-            "created_at_desc",
-            "created_at_asc",
-            "updated_at_desc",
-            "updated_at_asc",
-            "name_asc",
-            "name_desc",
-            "connections_count_desc",
-            "random",
-          ])
-          .optional()
-          .describe(
-            "Sort by relevance, date, name, or popularity. Defaults to `score_desc`.\nUse `random` with `seed` for reproducible random ordering.\n",
-          ),
-        after: z
-          .string()
-          .optional()
-          .describe(
-            "Filter to only return results updated after this timestamp.\nUseful for incremental syncing or finding recently modified content.\nFormat: ISO 8601 datetime string.\n",
-          ),
-        seed: z
-          .number()
-          .int()
-          .optional()
-          .describe(
-            "Random seed for reproducible random ordering. Only used when\n`sort=random`. Providing the same seed will return results in\nthe same order, useful for pagination through random results.\n",
-          ),
-        page: z
-          .number()
-          .int()
-          .min(1)
-          .optional()
-          .describe("Page number for pagination"),
-        per: z
-          .number()
-          .int()
-          .min(1)
-          .max(100)
-          .optional()
-          .describe("Number of items per page (max 100)"),
-      },
+      inputSchema: searchInputSchema,
       outputSchema: outputSchemas["search"],
     },
     async (args: Record<string, unknown>, extra) => {
@@ -2080,6 +2159,7 @@ export function registerGeneratedTools(server: ToolRegistry): void {
               group_id: args["group_id"],
               channel_id: args["channel_id"],
               ext: args["ext"],
+              metadata: args["metadata"],
               sort: args["sort"],
               after: args["after"],
               seed: args["seed"],

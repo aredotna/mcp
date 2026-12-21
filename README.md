@@ -103,6 +103,12 @@ If sign-in doesn't start, open Cursor's MCP settings and connect **arena**.
 
 > Summarize this Are.na channel: [paste a channel URL].
 
+> Find Markdown files with the metadata key `status` set to `reviewed` or `approved`. Connect up to five to my research channel without posting to the feed.
+
+Both `search` and `searchAndConnect` accept `ext` and `metadata` filters. For example, use `{"ext":["md","markdown"],"metadata":{"status":["reviewed","approved"]}}`. Results must match every metadata key and any one of the values for each key.
+
+Set `silent: true` on `createBlock`, `createConnection`, or `searchAndConnect` to keep connections out of the feed. Batch imports are always silent.
+
 ### Troubleshooting
 
 - Use the full URL, including `/mcp`, and choose Streamable HTTP if asked for a transport.
