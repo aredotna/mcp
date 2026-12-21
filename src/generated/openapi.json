@@ -8,7 +8,7 @@
       "url": "https://www.are.na/about#contact",
       "email": "help@are.na"
     },
-    "description": "The Are.na REST API provides programmatic access to the Are.na platform - a tool for connecting ideas and building knowledge together.\n\n## Getting Started\n\nAll API requests use `https://api.are.na` as the base URL. Responses are JSON with consistent structure including hypermedia links for resource discovery.\n\n## Authentication\n\nMost endpoints work without authentication but provide additional access when authenticated. Use the standard `Authorization` header:\n\n```\nAuthorization: Bearer YOUR_TOKEN\n```\n\n**Supported Token Types:**\n- **OAuth2 Access Token**: Obtained via [OAuth2 flow](https://www.are.na/developers/explore/authentication) (supports PKCE)\n- **Personal Access Token**: From [are.na/settings/oauth](https://www.are.na/settings/personal-access-tokens)\n\nFor OAuth2, note that the authorization endpoint is hosted on the main site (`www.are.na/oauth/authorize`),\nwhile the token endpoint is on the API (`api.are.na/v3/oauth/token`). The authorization endpoint supports\n`read` and `write` scopes (defaulting to `read` if omitted). A typical authorization URL looks like:\n\n```\nhttps://www.are.na/oauth/authorize?client_id=YOUR_CLIENT_ID&redirect_uri=YOUR_REDIRECT_URI&response_type=code&scope=read\n```\n\n**Authentication Levels:**\n- **Public**: No authentication needed (e.g., `/v3/ping`)\n- **Optional**: Works unauthenticated but respects permissions when authenticated\n- **Required**: Returns `401 Unauthorized` without valid token (e.g., `/v3/me`)\n\n## Scopes\n\nOAuth2 tokens and personal access tokens support the following scopes:\n\n| Scope | Description |\n|-------|-------------|\n| `read` | Read-only access (default) — write operations will return `403 Forbidden` |\n| `write` | Full read and write access |\n\nTokens default to `read` scope. Request `write` scope when creating a token or authorizing an OAuth2 application to enable write access. Read-only tokens can view all resources the user has access to but cannot create, update, or delete anything.\n\n## Rate Limiting\n\n**Acceptable Use**: This API is intended for building applications that integrate with Are.na, not for scraping or bulk data collection. Automated crawling, systematic downloading of content, or any form of structured data harvesting is prohibited. If you need bulk access to data for research or other purposes, please [contact us](mailto:help@are.na) to discuss your use case.\n\nRate limits are enforced per-minute based on your tier:\n\n| Tier | Requests/Minute |\n|------|-----------------|\n| Guest (unauthenticated) | 30 |\n| Free | 120 |\n| Premium | 300 |\n| Supporter/Lifetime | 600 |\n\n**The limit is global across the entire API — it is not per-endpoint.** Authenticated requests are counted per account; unauthenticated requests are counted per IP.\n\nReads and writes have separate budgets. Reads keep a per-minute budget. Writes use both a per-minute burst budget and a per-hour sustained budget.\n\n**Rate Limit Headers** (included in every response):\n- `X-RateLimit-Limit`: The currently binding bucket's limit\n- `X-RateLimit-Remaining`: Units left in the currently binding bucket\n- `X-RateLimit-Tier`: Current tier (guest/free/premium/supporter)\n- `X-RateLimit-Window`: Binding bucket window in seconds\n- `X-RateLimit-Reset`: Unix timestamp when the binding bucket resets\n- `X-RateLimit-Bucket`: Binding bucket name (`read-minute`, `write-minute`, `write-hour`)\n- `X-RateLimit-Cost`: Cost of the current request in budget units\n- `X-RateLimit-Policy`: Budget policy for this request class\n\nWhen you exceed limits, you'll receive a `429 Too Many Requests` response with retry timing and an upgrade URL when available.\n\n## Request Validation\n\nAll parameters are validated against this OpenAPI specification. Invalid requests return `400 Bad Request` with detailed error messages.\n\n## Error Responses\n\nErrors use standard HTTP status codes with JSON bodies:\n\n```json\n{\n  \"error\": \"Not Found\",\n  \"code\": 404,\n  \"details\": {\n    \"message\": \"The resource you requested does not exist\"\n  }\n}\n```\n\nCommon status codes:\n- `400`: Invalid request parameters\n- `401`: Authentication required or invalid\n- `403`: Insufficient permissions\n- `404`: Resource not found\n- `408`: Request took too long to process\n- `422`: Well-formed request that could not be processed\n- `429`: Rate limit exceeded\n\n## Pagination\n\nList endpoints return paginated results. Use these query parameters:\n- `page`: Page number (default: 1)\n- `per`: Items per page (default: 24, max: 100)\n\nResponses include a `meta` object with pagination info:\n\n```json\n{\n  \"data\": [...],\n  \"meta\": {\n    \"current_page\": 1,\n    \"per_page\": 25,\n    \"total_pages\": 5,\n    \"total_count\": 120,\n    \"next_page\": 2,\n    \"prev_page\": null,\n    \"has_more_pages\": true\n  }\n}\n```\n\n## Best Practices\n\nAre.na channels and users can contain thousands of items. The following guidelines will help you build responsive, well-behaved integrations.\n\n### Paginate, Don't Enumerate\n\nNever try to load an entire channel or user's content in one pass. Use `page` and `per` parameters to fetch only the data you need right now. Check `meta.has_more_pages` and load subsequent pages on demand rather than in a loop.\n\n**Do:**\n- Fetch the first page and display it immediately\n- Load more pages as the user scrolls or explicitly requests them\n\n**Don't:**\n- Loop through all pages at startup to \"build a complete picture\"\n- Set `per=100` and iterate until `has_more_pages` is `false`\n\n### Use HTTP Caching\n\nAll responses include `Cache-Control` and `ETag` headers. Unauthenticated responses are `max-age=300, public` — your client can reuse them for 5 minutes without any network request. Authenticated responses are `private, no-cache` — your client may store them but must revalidate before each reuse.\n\nTo revalidate, send the `ETag` value from a previous response as `If-None-Match`:\n\n```\nGET /v3/channels/123\nIf-None-Match: \"abc123\"\n```\n\nIf the resource hasn't changed, the API returns `304 Not Modified` with no body, saving bandwidth. Single-resource endpoints (e.g., `/v3/channels/:id`, `/v3/blocks/:id`) also skip server-side work entirely on a match. Note that 304 responses still count against your rate limit.\n\n### Fetch Summaries Before Details\n\nStart with lightweight list endpoints (e.g., a channel's first page of contents) before drilling into individual blocks or nested resources. Avoid eagerly resolving every connection or nested object — fetch details only when a user explicitly needs them.\n\n### Respect Rate Limits Gracefully\n\nMonitor the `X-RateLimit-Limit` and `X-RateLimit-Reset` headers. If you receive a `429` response, wait until the reset window before retrying — don't retry in a tight loop. Consider adding exponential backoff and a short delay between sequential requests (e.g., 200–500ms) when making multiple calls.\n\n### Design for Partial Data\n\nChannels can have tens of thousands of connections. Your application should function well with just the first page of results, not require the full dataset upfront. Display what you have and offer the user a way to load more.\n\n### Build Statically When Possible\n\nIf you're building a website that displays Are.na content, prefer static site generation (fetching data at build time) over live API requests on every page view. This eliminates rate limit concerns for your visitors and makes your site faster and more resilient. If you need fresher data, cache responses server-side with a reasonable TTL rather than proxying every request through to the API.\n\n### Avoid Write-Heavy Loops\n\nIf you're creating or connecting multiple blocks, batch your logic and add delays between write operations. Rapid-fire mutations can hit rate limits quickly and may trigger abuse detection.\n"
+    "description": "The Are.na REST API provides programmatic access to the Are.na platform - a tool for connecting ideas and building knowledge together.\n\n## Getting Started\n\nAll API requests use `https://api.are.na` as the base URL. Responses are JSON with consistent structure including hypermedia links for resource discovery.\n\n## Authentication\n\nMost endpoints work without authentication but provide additional access when authenticated. Use the standard `Authorization` header:\n\n```\nAuthorization: Bearer YOUR_TOKEN\n```\n\n**Supported Token Types:**\n- **OAuth2 Access Token**: Obtained via [OAuth2 flow](https://www.are.na/developers/explore/authentication) (supports PKCE)\n- **Personal Access Token**: From [are.na/settings/oauth](https://www.are.na/settings/personal-access-tokens)\n\nFor OAuth2, note that the authorization endpoint is hosted on the main site (`www.are.na/oauth/authorize`),\nwhile the token endpoint is on the API (`api.are.na/v3/oauth/token`). The authorization endpoint supports\n`read` and `write` scopes (defaulting to `read` if omitted). A typical authorization URL looks like:\n\n```\nhttps://www.are.na/oauth/authorize?client_id=YOUR_CLIENT_ID&redirect_uri=YOUR_REDIRECT_URI&response_type=code&scope=read\n```\n\n**Authentication Levels:**\n- **Public**: No authentication needed (e.g., `/v3/ping`)\n- **Optional**: Works unauthenticated but respects permissions when authenticated\n- **Required**: Returns `401 Unauthorized` without valid token (e.g., `/v3/me`)\n\n## Scopes\n\nOAuth2 tokens and personal access tokens support the following scopes:\n\n| Scope | Description |\n|-------|-------------|\n| `read` | Read-only access (default) — write operations will return `403 Forbidden` |\n| `write` | Full read and write access |\n\nTokens default to `read` scope. Request `write` scope when creating a token or authorizing an OAuth2 application to enable write access. Read-only tokens can view all resources the user has access to but cannot create, update, or delete anything.\n\n## Rate Limiting\n\n**Acceptable Use**: This API is intended for building applications that integrate with Are.na, not for scraping or bulk data collection. Automated crawling, systematic downloading of content, or any form of structured data harvesting is prohibited. If you need bulk access to data for research or other purposes, please [contact us](mailto:help@are.na) to discuss your use case.\n\nRate limits are based on your tier:\n\n| Tier | Reads/Minute | Writes/Minute | Writes/Hour |\n|------|--------------|---------------|-------------|\n| Guest (unauthenticated) | 30 | — | — |\n| Free | 120 | 30 | 300 |\n| Premium | 300 | 60 | 1,500 |\n| Plus Plus (formerly Supporter) | 600 | 120 | 3,000 |\n\n**The limit is global across the entire API — it is not per-endpoint.** Authenticated requests are counted per account; unauthenticated requests are counted per IP.\n\nReads and writes have separate budgets. Reads keep a per-minute budget. Writes use both a per-minute burst budget and a per-hour sustained budget.\n\n**Rate Limit Headers** (included in every response):\n- `X-RateLimit-Limit`: The currently binding bucket's limit\n- `X-RateLimit-Remaining`: Units left in the currently binding bucket\n- `X-RateLimit-Tier`: Current tier (`guest`/`free`/`premium`/`supporter`; `supporter` represents the Plus Plus tier, formerly called Supporter)\n- `X-RateLimit-Window`: Binding bucket window in seconds\n- `X-RateLimit-Reset`: Unix timestamp when the binding bucket resets\n- `X-RateLimit-Bucket`: Binding bucket name (`read-minute`, `write-minute`, `write-hour`)\n- `X-RateLimit-Cost`: Cost of the current request in budget units\n- `X-RateLimit-Policy`: Budget policy for this request class\n\nWhen you exceed limits, you'll receive a `429 Too Many Requests` response with retry timing and an upgrade URL when available.\n\n## Request Validation\n\nAll parameters are validated against this OpenAPI specification. Invalid requests return `400 Bad Request` with detailed error messages.\n\n## Error Responses\n\nErrors use standard HTTP status codes with JSON bodies:\n\n```json\n{\n  \"error\": \"Not Found\",\n  \"code\": 404,\n  \"details\": {\n    \"message\": \"The resource you requested does not exist\"\n  }\n}\n```\n\nCommon status codes:\n- `400`: Invalid request parameters\n- `401`: Authentication required or invalid\n- `403`: Insufficient permissions\n- `404`: Resource not found\n- `408`: Request took too long to process\n- `422`: Well-formed request that could not be processed\n- `429`: Rate limit exceeded\n\n## Pagination\n\nList endpoints return paginated results. Use these query parameters:\n- `page`: Page number (default: 1)\n- `per`: Items per page (default: 24, max: 100)\n\nResponses include a `meta` object with pagination info:\n\n```json\n{\n  \"data\": [...],\n  \"meta\": {\n    \"current_page\": 1,\n    \"per_page\": 25,\n    \"total_pages\": 5,\n    \"total_count\": 120,\n    \"next_page\": 2,\n    \"prev_page\": null,\n    \"has_more_pages\": true\n  }\n}\n```\n\n## Best Practices\n\nAre.na channels and users can contain thousands of items. The following guidelines will help you build responsive, well-behaved integrations.\n\n### Paginate, Don't Enumerate\n\nNever try to load an entire channel or user's content in one pass. Use `page` and `per` parameters to fetch only the data you need right now. Check `meta.has_more_pages` and load subsequent pages on demand rather than in a loop.\n\n**Do:**\n- Fetch the first page and display it immediately\n- Load more pages as the user scrolls or explicitly requests them\n\n**Don't:**\n- Loop through all pages at startup to \"build a complete picture\"\n- Set `per=100` and iterate until `has_more_pages` is `false`\n\n### Use HTTP Caching\n\nAll responses include `Cache-Control` and `ETag` headers. Unauthenticated responses are `max-age=300, public` — your client can reuse them for 5 minutes without any network request. Authenticated responses are `private, no-cache` — your client may store them but must revalidate before each reuse.\n\nTo revalidate, send the `ETag` value from a previous response as `If-None-Match`:\n\n```\nGET /v3/channels/123\nIf-None-Match: \"abc123\"\n```\n\nIf the resource hasn't changed, the API returns `304 Not Modified` with no body, saving bandwidth. Single-resource endpoints (e.g., `/v3/channels/:id`, `/v3/blocks/:id`) also skip server-side work entirely on a match. Note that 304 responses still count against your rate limit.\n\n### Fetch Summaries Before Details\n\nStart with lightweight list endpoints (e.g., a channel's first page of contents) before drilling into individual blocks or nested resources. Avoid eagerly resolving every connection or nested object — fetch details only when a user explicitly needs them.\n\n### Respect Rate Limits Gracefully\n\nMonitor the `X-RateLimit-Limit` and `X-RateLimit-Reset` headers. If you receive a `429` response, wait until the reset window before retrying — don't retry in a tight loop. Consider adding exponential backoff and a short delay between sequential requests (e.g., 200–500ms) when making multiple calls.\n\n### Design for Partial Data\n\nChannels can have tens of thousands of connections. Your application should function well with just the first page of results, not require the full dataset upfront. Display what you have and offer the user a way to load more.\n\n### Build Statically When Possible\n\nIf you're building a website that displays Are.na content, prefer static site generation (fetching data at build time) over live API requests on every page view. This eliminates rate limit concerns for your visitors and makes your site faster and more resilient. If you need fresher data, cache responses server-side with a reasonable TTL rather than proxying every request through to the API.\n\n### Avoid Write-Heavy Loops\n\nIf you're creating or connecting multiple blocks, batch your logic and add delays between write operations. Rapid-fire mutations can hit rate limits quickly and may trigger abuse detection.\n\n### Identify Your Client\n\nSend a `User-Agent` header that names your application and tells us how to reach you. Library defaults like `node`, `python-requests/2.32.5`, or `curl/8.7.1` are shared by thousands of scripts, so if your integration starts causing problems we can't tell it apart from anyone else's — or get in touch with you before limiting it.\n\nUse the form `AppName/version (+contact)`, where the contact is a URL or email address:\n\n```\nUser-Agent: MyChannelSync/1.2 (+https://example.com; you@example.com)\n```\n\nThis applies to scripts, bots, server-side rendering (SSR), and anything else making requests from a server or the command line. For requests made directly from browser JavaScript, leave the browser's `User-Agent` unchanged; cross-origin requests normally include your site's `Origin` header.\n"
   },
   "servers": [
     {
@@ -470,7 +470,7 @@
                       "supporter": {
                         "read_minute": 600,
                         "write_minute": 120,
-                        "write_hour": 4000
+                        "write_hour": 3000
                       }
                     }
                   },
@@ -1256,12 +1256,12 @@
       },
       "UserBadge": {
         "type": "string",
-        "description": "Denotes plan or other distinction:\n- `staff`: Are.na staff member\n- `investor`: Investor\n- `supporter`: Supporter subscriber\n- `premium`: Premium subscriber\n",
+        "description": "Denotes plan or other distinction:\n- `staff`: Are.na staff member\n- `investor`: Investor\n- `supporter`: Plus Plus subscriber (formerly called Supporter; wire value kept as `supporter` for backwards compatibility)\n- `premium`: Premium subscriber\n",
         "enum": ["staff", "investor", "supporter", "premium"]
       },
       "UserTier": {
         "type": "string",
-        "description": "User subscription tier:\n- `guest`: Unauthenticated user\n- `free`: Free account\n- `premium`: Premium subscriber\n- `supporter`: Supporter tier\n",
+        "description": "User subscription tier:\n- `guest`: Unauthenticated user\n- `free`: Free account\n- `premium`: Premium subscriber\n- `supporter`: Plus Plus tier (formerly called Supporter; equivalent to Plus Plus and includes staff and investors; wire value kept as `supporter` for backwards compatibility)\n",
         "enum": ["guest", "free", "premium", "supporter"]
       },
       "BlockState": {
@@ -1339,6 +1339,7 @@
           "eps",
           "epub",
           "fla",
+          "flac",
           "gif",
           "h264",
           "heic",
@@ -1352,10 +1353,14 @@
           "kmz",
           "latex",
           "m4a",
+          "m4v",
           "ma",
+          "markdown",
           "mb",
+          "md",
           "mid",
           "midi",
+          "mkv",
           "mov",
           "mp3",
           "mp4",
@@ -1392,6 +1397,8 @@
           "webm",
           "webp",
           "wma",
+          "woff",
+          "woff2",
           "xls",
           "xlsx",
           "xlt"
@@ -3211,7 +3218,7 @@
     "/v3/oauth/token": {
       "post": {
         "summary": "Obtain access token",
-        "description": "Exchange credentials for an access token. This is the OAuth 2.0 token endpoint.\n\n**Supported Grant Types:**\n\n- `authorization_code`: Exchange an authorization code for an access token\n- `authorization_code` + PKCE: For public clients without a client secret\n- `client_credentials`: Authenticate as your application (server-to-server)\n\n**PKCE Support:** For public clients (mobile apps, SPAs), use PKCE:\n1. Generate a random `code_verifier` (43-128 chars, alphanumeric + `-._~`)\n2. Create `code_challenge` = Base64URL(SHA256(code_verifier))\n3. In the authorization request to `https://www.are.na/oauth/authorize`, include:\n   - `code_challenge`: The generated challenge\n   - `code_challenge_method`: `S256`\n4. When exchanging the code at this endpoint, include `code_verifier`\n\nSee [RFC 7636](https://tools.ietf.org/html/rfc7636) for details.\n\nAccess tokens do not expire and can be used indefinitely. Register your application\nat [are.na/oauth/applications](https://www.are.na/oauth/applications) to obtain client credentials.\n",
+        "description": "Exchange credentials for an access token. This is the OAuth 2.0 token endpoint.\n\n**Supported Grant Types:**\n\n- `authorization_code`: Exchange an authorization code for an access token\n- `authorization_code` + PKCE: For public clients without a client secret\n\nEvery access token acts on behalf of the user who authorized it. Application-only\n(`client_credentials`) tokens are not supported.\n\n**PKCE Support:** For public clients (mobile apps, SPAs), use PKCE:\n1. Generate a random `code_verifier` (43-128 chars, alphanumeric + `-._~`)\n2. Create `code_challenge` = Base64URL(SHA256(code_verifier))\n3. In the authorization request to `https://www.are.na/oauth/authorize`, include:\n   - `code_challenge`: The generated challenge\n   - `code_challenge_method`: `S256`\n4. When exchanging the code at this endpoint, include `code_verifier`\n\nSee [RFC 7636](https://tools.ietf.org/html/rfc7636) for details.\n\nAccess tokens do not expire and can be used indefinitely. Register your application\nat [are.na/oauth/applications](https://www.are.na/oauth/applications) to obtain client credentials.\n",
         "operationId": "createOAuthToken",
         "tags": ["Authentication"],
         "security": [],
@@ -3225,7 +3232,7 @@
                 "properties": {
                   "grant_type": {
                     "type": "string",
-                    "enum": ["authorization_code", "client_credentials"],
+                    "enum": ["authorization_code"],
                     "description": "The OAuth 2.0 grant type"
                   },
                   "client_id": {
@@ -3252,15 +3259,6 @@
                 }
               },
               "examples": {
-                "client_credentials": {
-                  "summary": "Client Credentials Grant",
-                  "description": "Server-to-server authentication",
-                  "value": {
-                    "grant_type": "client_credentials",
-                    "client_id": "your_client_id",
-                    "client_secret": "your_client_secret"
-                  }
-                },
                 "authorization_code": {
                   "summary": "Authorization Code Grant",
                   "description": "Exchange authorization code for token (confidential client)",
@@ -3506,7 +3504,7 @@
     "/v3/uploads/presign": {
       "post": {
         "summary": "Get a presigned upload URL",
-        "description": "Returns presigned S3 PUT URLs for direct file upload. Use this to upload\nfiles (images, attachments) without sending them through the API server.\nSupports up to 50 files per request.\n\n**Upload flow:**\n1. Call this endpoint with an array of files (filename + content type)\n2. PUT each file's bytes to its returned `upload_url` with the matching `Content-Type` header\n3. Create blocks via `POST /v3/blocks` with `value` set to the S3 URL:\n   `https://s3.amazonaws.com/arena_images-temp/<key>`\n\nPresigned URLs expire after 1 hour.\n\n**Authentication required.**\n",
+        "description": "Returns presigned S3 PUT URLs for direct file upload. Use this to upload\nfiles (images, text, attachments) without sending them through the API\nserver. Supports up to 50 files per request. Plain text and Markdown\nfiles become Text blocks with the file's contents.\n\n**Upload flow:**\n1. Call this endpoint with an array of files (filename + content type)\n2. PUT each file's bytes to its returned `upload_url` with the matching `Content-Type` header\n3. Create blocks via `POST /v3/blocks` with `value` set to the S3 URL:\n   `https://s3.amazonaws.com/arena_images-temp/<key>`\n\nPresigned URLs expire after 1 hour.\n\n**Authentication required.**\n",
         "operationId": "presignUpload",
         "tags": ["Uploads"],
         "security": [
@@ -3613,7 +3611,7 @@
     "/v3/blocks": {
       "post": {
         "summary": "Create a block",
-        "description": "Creates a new block and connects it to one or more channels.\n\nThe `value` field accepts either a URL or text content:\n- If `value` is a valid URL, the block type is inferred (Image, Link, Embed, etc.)\n- If `value` is plain text, a Text block is created\n\nYou can connect the block to multiple channels at once (up to 20).\n\nSpecify target channels using either `channels` (preferred) or `channel_ids` (legacy), but not both.\nThe `channels` form allows per-channel position and connection metadata.\n\n**Authentication required.**\n",
+        "description": "Creates a new block and connects it to one or more channels.\n\nThe `value` field accepts either a URL or text content:\n- If `value` is a valid URL, the block type is inferred (Image, Link, Embed, etc.)\n- If `value` is plain text, a Text block is created\n\nYou can connect the block to multiple channels at once (up to 20).\n\nSpecify target channels using either `channels` (preferred) or `channel_ids` (legacy), but not both.\nThe `channels` form allows per-channel position and connection metadata.\n\nSet `silent` to `true` to create connections without posting activity to the feed,\nincluding when URL processing completes. Defaults to `false`.\n\n**Authentication required.**\n",
         "operationId": "createBlock",
         "tags": ["Blocks"],
         "security": [
@@ -3632,6 +3630,16 @@
                 "allOf": [
                   {
                     "$ref": "#/components/schemas/BlockInput"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "silent": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Create all connections without posting activity to the feed."
+                      }
+                    }
                   },
                   {
                     "oneOf": [
@@ -3767,7 +3775,7 @@
     "/v3/blocks/batch": {
       "post": {
         "summary": "Batch create blocks",
-        "description": "Queues multiple blocks for asynchronous creation and connects them to one\nor more channels. Returns immediately with a `batch_id` that can be used\nto poll for status via `GET /v3/blocks/batch/{batch_id}`.\n\nDesigned for import use cases such as migrating from other services\nor re-importing Are.na exports.\n\nEach block in the `blocks` array follows the same format as single block\ncreation. Blocks are processed sequentially in the background and partial\nsuccess is supported — if some blocks fail, the successful ones are still\ncreated.\n\n**Limits:**\n- Maximum 50 blocks per request\n- Maximum 20 channels per request\n- All channels must be **private**\n\n**Batch results are available for 24 hours after submission.**\n\n**⚠️ Premium Only**: This endpoint requires a Premium subscription.\n",
+        "description": "Queues multiple blocks for asynchronous creation and connects them to one\nor more channels. Returns immediately with a `batch_id` that can be used\nto poll for status via `GET /v3/blocks/batch/{batch_id}`.\n\nDesigned for import use cases such as migrating from other services\nor re-importing Are.na exports.\n\nBatch imports are silent and do not post activity to the feed.\n\nEach block in the `blocks` array follows the same format as single block\ncreation. Blocks are processed sequentially in the background and partial\nsuccess is supported — if some blocks fail, the successful ones are still\ncreated.\n\n**Limits:**\n- Maximum 50 blocks per request\n- Maximum 20 channels per request\n\n**Batch results are available for 24 hours after submission.**\n\n**⚠️ Plus Plus Only**: This endpoint requires the Plus Plus tier (formerly called Supporter; reported as `supporter` in `tier`).\n",
         "operationId": "batchCreateBlocks",
         "tags": ["Blocks"],
         "security": [
@@ -3845,7 +3853,7 @@
             "$ref": "#/components/responses/UnauthorizedResponse"
           },
           "403": {
-            "description": "Forbidden — requires Premium subscription, or cannot add to one or more channels",
+            "description": "Forbidden — requires Plus Plus tier (formerly Supporter), or cannot add to one or more channels",
             "content": {
               "application/json": {
                 "schema": {
@@ -3872,7 +3880,7 @@
     "/v3/blocks/batch/{batch_id}": {
       "get": {
         "summary": "Get batch status",
-        "description": "Returns the current status of a batch block creation job.\nPoll this endpoint to track progress and retrieve results.\n\nBatch results are available for 24 hours after submission.\n\n**⚠️ Premium Only**: This endpoint requires a Premium subscription.\n",
+        "description": "Returns the current status of a batch block creation job.\nPoll this endpoint to track progress and retrieve results.\n\nBatch results are available for 24 hours after submission.\n\n**⚠️ Plus Plus Only**: This endpoint requires the Plus Plus tier (formerly called Supporter; reported as `supporter` in `tier`).\n",
         "operationId": "getBatchStatus",
         "tags": ["Blocks"],
         "security": [
@@ -4007,6 +4015,13 @@
                     "type": "string",
                     "description": "Alt text for images (for Image blocks)",
                     "example": "A descriptive alt text for accessibility"
+                  },
+                  "cover_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "pattern": "^https?://",
+                    "description": "Image URL (http or https) to use as the block's cover (replaces its screenshot/thumbnail).\nSupported for Link, Attachment, and Embed blocks, and requires Are.na Premium;\notherwise returns 403. Omit to leave the cover unchanged.\n\nThe image is replaced in the background: the response returns the block in the\n`processing` state, and its image updates once processing completes.\n",
+                    "example": "https://example.com/cover.jpg"
                   },
                   "metadata": {
                     "$ref": "#/components/schemas/MetadataInput",
@@ -4579,7 +4594,7 @@
       "post": {
         "summary": "Create a connection",
         "operationId": "createConnection",
-        "description": "Connects a block or channel to one or more channels.\nReturns the created connection(s).\n\nSpecify target channels using either `channels` (preferred) or `channel_ids` (legacy), but not both.\nThe `channels` form allows per-channel position and connection metadata.\n\n**Authentication required.**\n",
+        "description": "Connects a block or channel to one or more channels.\nReturns the created connection(s).\n\nSpecify target channels using either `channels` (preferred) or `channel_ids` (legacy), but not both.\nThe `channels` form allows per-channel position and connection metadata.\n\nSet `silent` to `true` to create connections without posting activity to the feed,\nincluding when a processing block becomes available. Defaults to `false`.\n\n**Authentication required.**\n",
         "tags": ["Connections"],
         "security": [
           {
@@ -4606,6 +4621,11 @@
                       "connectable_type": {
                         "$ref": "#/components/schemas/ConnectableType",
                         "description": "Type of the connectable."
+                      },
+                      "silent": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Create all connections without posting activity to the feed."
                       }
                     }
                   },
@@ -5356,7 +5376,7 @@
       "get": {
         "summary": "Get user contents",
         "operationId": "getUserContents",
-        "description": "Returns paginated contents (blocks and channels) created by a user.\nUses the search API to find all content added by the specified user.\nRespects visibility rules and user permissions.",
+        "description": "Returns paginated contents (blocks and channels) created by a user.\nUses the search API to find all content added by the specified user.\nRespects visibility rules and user permissions.\n\nPagination is limited to the first 10,000 results: a page that starts beyond\nthat returns `400`, and `total_count` is capped at 10,000. Use `type` to narrow\nlarger result sets.",
         "tags": ["Users"],
         "parameters": [
           {
@@ -5385,6 +5405,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedResponse"
@@ -6516,7 +6539,7 @@
       "get": {
         "summary": "Get group contents",
         "operationId": "getGroupContents",
-        "description": "Returns paginated contents (blocks and channels) created by a group.\nUses the search API to find all content added by the specified group.\nRespects visibility rules and user permissions.",
+        "description": "Returns paginated contents (blocks and channels) created by a group.\nUses the search API to find all content added by the specified group.\nRespects visibility rules and user permissions.\n\nPagination is limited to the first 10,000 results: a page that starts beyond\nthat returns `400`, and `total_count` is capped at 10,000. Use `type` to narrow\nlarger result sets.",
         "tags": ["Groups"],
         "parameters": [
           {
@@ -6545,6 +6568,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
           },
           "401": {
             "$ref": "#/components/responses/UnauthorizedResponse"
@@ -6617,7 +6643,7 @@
       "get": {
         "summary": "Search across Are.na",
         "operationId": "search",
-        "description": "Search across blocks, channels, users, and groups.\n\n**⚠️ Premium Only**: This endpoint requires a Premium subscription.\n\n**Examples:**\n- Simple: `/v3/search?query=brutalism`\n- Images only: `/v3/search?query=architecture&type=Image`\n- My content: `/v3/search?query=*&scope=my`\n- In a channel: `/v3/search?query=design&channel_id=12345`\n- By a user: `/v3/search?query=*&user_id=456`\n- PDFs sorted by date: `/v3/search?query=*&ext=pdf&sort=created_at_desc`\n",
+        "description": "Search across blocks, channels, users, and groups.\n\n**⚠️ Premium Only**: This endpoint requires a Premium subscription.\n\n**Pagination limit:** Only the first 10,000 results can be paged through. A page\nthat starts beyond that returns `400`, and `total_count` is capped at 10,000.\nNarrow larger result sets with `type`, `scope`, or the ID and metadata filters.\n\n**Examples:**\n- Simple: `/v3/search?query=brutalism`\n- Images only: `/v3/search?query=architecture&type=Image`\n- My content: `/v3/search?query=*&scope=my`\n- In a channel: `/v3/search?query=design&channel_id=12345`\n- By a user: `/v3/search?query=*&user_id=456`\n- PDFs sorted by date: `/v3/search?query=*&ext=pdf&sort=created_at_desc`\n- Exact metadata: `/v3/search?query=architecture&metadata[status]=reviewed`\n- Multiple metadata values: `/v3/search?metadata[status][]=reviewed&metadata[status][]=approved`\n",
         "tags": ["Search"],
         "security": [
           {
@@ -6709,6 +6735,36 @@
             "style": "form",
             "explode": false,
             "example": ["pdf", "jpg"]
+          },
+          {
+            "name": "metadata",
+            "in": "query",
+            "required": false,
+            "description": "Filter blocks and channels by exact custom metadata key/value pairs.\nDifferent keys are combined with AND. Multiple values for one key\nare combined with OR. Keys may contain only letters, numbers, and\nunderscores. Up to 10 keys and 20 values per key are accepted.\n",
+            "style": "deepObject",
+            "explode": true,
+            "schema": {
+              "type": "object",
+              "maxProperties": 10,
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "example": {
+              "status": ["reviewed", "approved"],
+              "source": "museum_import"
+            }
           },
           {
             "name": "sort",

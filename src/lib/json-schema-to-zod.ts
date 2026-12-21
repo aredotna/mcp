@@ -15,10 +15,12 @@ interface JsonSchema {
   description?: string;
   default?: unknown;
   format?: string;
+  pattern?: string;
   minimum?: number;
   maximum?: number;
   minItems?: number;
   maxItems?: number;
+  maxProperties?: number;
   minLength?: number;
   maxLength?: number;
   additionalProperties?: boolean | JsonSchema;
@@ -94,6 +96,9 @@ export function jsonSchemaToZodString(
   switch (primaryType) {
     case "string":
       base = "z.string()";
+      if (schema.format === "uri") base += ".url()";
+      if (schema.pattern)
+        base += `.regex(new RegExp(${JSON.stringify(schema.pattern)}))`;
       if (schema.minLength !== undefined) base += `.min(${schema.minLength})`;
       if (schema.maxLength !== undefined) base += `.max(${schema.maxLength})`;
       break;
@@ -137,6 +142,9 @@ export function jsonSchemaToZodString(
             ? jsonSchemaToZodString(schema.additionalProperties, options)
             : "z.unknown()";
         base = `z.record(${valueSchema})`;
+        if (schema.maxProperties !== undefined) {
+          base += `.refine((value) => Object.keys(value).length <= ${schema.maxProperties}, "Expected at most ${schema.maxProperties} keys")`;
+        }
       }
       break;
     }

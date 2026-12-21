@@ -66,6 +66,69 @@ describe("current Are.na API tools", () => {
     ]);
   });
 
+  it("preserves metadata filters and comma-separated arrays in search", async () => {
+    const fetch = mockApi([
+      {
+        data: [],
+        meta: {
+          current_page: 1,
+          per_page: 24,
+          total_pages: 0,
+          total_count: 0,
+          has_more_pages: false,
+        },
+      },
+    ]);
+    const ext = ["flac", "m4v", "markdown", "md", "mkv", "woff", "woff2"];
+    const result = await rpc("tools/call", {
+      name: "search",
+      arguments: {
+        type: ["Attachment", "Image"],
+        ext,
+        metadata: { source: "A+B & C", status: ["to review", "a,b"] },
+      },
+    });
+    expect(result.isError, result.content[0].text).toBeUndefined();
+    const params = new URL(fetch.mock.calls[0][0].url).searchParams;
+    expect(params.getAll("type")).toEqual(["Attachment,Image"]);
+    expect(params.getAll("ext")).toEqual([ext.join(",")]);
+    expect(params.get("metadata[source]")).toBe("A+B & C");
+    expect(params.getAll("metadata[status][]")).toEqual(["to review", "a,b"]);
+  });
+
+  it("filters searchAndConnect before silently connecting each result", async () => {
+    const fetch = mockApi([
+      {
+        data: [
+          { id: 1, type: "Attachment" },
+          { id: 2, type: "Attachment" },
+        ],
+      },
+      { data: [] },
+      { data: [] },
+    ]);
+    const result = await rpc("tools/call", {
+      name: "searchAndConnect",
+      arguments: {
+        query: "*",
+        target_channel_id: "research",
+        metadata: { status: ["approved", "reviewed"] },
+        ext: ["md", "markdown"],
+        silent: true,
+      },
+    });
+    expect(result.isError).toBeUndefined();
+    const [[search], [first], [second]] = fetch.mock.calls;
+    const params = new URL(search.url).searchParams;
+    expect(params.getAll("metadata[status][]")).toEqual([
+      "approved",
+      "reviewed",
+    ]);
+    expect(params.get("ext")).toBe("md,markdown");
+    expect(await first.json()).toMatchObject({ silent: true });
+    expect(await second.json()).toMatchObject({ silent: true });
+  });
+
   it("connects v3 search results using type and skips non-connectable entities", async () => {
     const fetch = mockApi([
       {
@@ -177,6 +240,7 @@ describe("current Are.na API tools", () => {
     const fetch = mockApi([textBlock]);
     const args = {
       value: "https://example.com",
+      silent: true,
       cover_url: "https://example.com/cover.jpg",
       metadata: { source: "research", score: 0.5, reviewed: true },
       channels: [
@@ -190,17 +254,42 @@ describe("current Are.na API tools", () => {
     expect(result.isError).toBeUndefined();
     const request = fetch.mock.calls[0][0];
     expect(await request.json()).toEqual(args);
+    expect(request.headers.get("User-Agent")).toContain(
+      "https://github.com/aredotna/mcp",
+    );
   });
 
-  it("preserves null metadata deletions", async () => {
-    const fetch = mockApi([textBlock]);
+  it("forwards silent connection creation", async () => {
+    const fetch = mockApi([{ data: [] }]);
+    const args = {
+      connectable_id: 1,
+      connectable_type: "Block",
+      channel_ids: ["research"],
+      silent: true,
+    };
+    const result = await rpc("tools/call", {
+      name: "createConnection",
+      arguments: args,
+    });
+    expect(result.isError).toBeUndefined();
+    expect(await fetch.mock.calls[0][0].json()).toEqual(args);
+  });
+
+  it("updates a cover while preserving null metadata deletions", async () => {
+    const fetch = mockApi([
+      { ...textBlock, type: "Link", state: "processing" },
+    ]);
+    const updates = {
+      cover_url: "https://example.com/cover.jpg",
+      metadata: { status: null },
+    };
     const result = await rpc("tools/call", {
       name: "updateBlock",
-      arguments: { id: 1, metadata: { status: null } },
+      arguments: { id: 1, ...updates },
     });
     expect(result.isError).toBeUndefined();
     const request = fetch.mock.calls[0][0];
-    expect(await request.json()).toEqual({ metadata: { status: null } });
+    expect(await request.json()).toEqual(updates);
   });
 
   it.each([
@@ -208,6 +297,24 @@ describe("current Are.na API tools", () => {
     ["getChannelContents", { id: "research", page: 0 }],
     ["updateBlock", { id: 1, metadata: { nested: { unsupported: true } } }],
     ["updateBlock", { id: 1, metadata: { too_long: "a".repeat(2001) } }],
+    ["updateBlock", { id: 1, cover_url: "ftp://example.com/file" }],
+    ["updateBlock", { id: 1, cover_url: "https://" }],
+    ["search", { metadata: { status: Array(21).fill("reviewed") } }],
+    [
+      "search",
+      {
+        metadata: Object.fromEntries(
+          Array.from({ length: 11 }, (_, i) => [i, "a"]),
+        ),
+      },
+    ],
+    ["search", { metadata: { "invalid[key]": "a" } }],
+    ["search", { metadata: { status: ["approved", " "] } }],
+    ["search", { metadata: { status: "a".repeat(2001) } }],
+    [
+      "searchAndConnect",
+      { query: "*", target_channel_id: "research", metadata: { status: [] } },
+    ],
   ])(
     "rejects invalid %s inputs before requesting the API",
     async (name, args) => {

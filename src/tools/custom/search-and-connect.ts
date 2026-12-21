@@ -1,5 +1,6 @@
 import { searchAndConnectOutput } from "./output-schemas";
 import { z } from "zod";
+import { searchInputSchema } from "../../generated/tools";
 import type { ToolRegistry } from "../../lib/tool-registry";
 import {
   withArenaClient,
@@ -41,6 +42,14 @@ export function registerSearchAndConnect(server: ToolRegistry): void {
           ])
           .optional()
           .describe("Filter by content type"),
+        ext: searchInputSchema.ext,
+        metadata: searchInputSchema.metadata,
+        silent: z
+          .boolean()
+          .optional()
+          .describe(
+            "Create all connections without posting activity to the feed.",
+          ),
         max_results: z
           .number()
           .int()
@@ -61,6 +70,8 @@ export function registerSearchAndConnect(server: ToolRegistry): void {
               query: {
                 query: args.query,
                 ...(args.type ? { type: [args.type] } : {}),
+                ext: args.ext,
+                metadata: args.metadata,
                 per: maxResults,
               },
             },
@@ -88,6 +99,7 @@ export function registerSearchAndConnect(server: ToolRegistry): void {
               connectable_id: item.id,
               connectable_type: connectableType,
               channel_ids: [args.target_channel_id],
+              silent: args.silent,
             },
           });
 

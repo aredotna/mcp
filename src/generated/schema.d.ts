@@ -21,7 +21,9 @@ export interface paths {
      *
      *     - `authorization_code`: Exchange an authorization code for an access token
      *     - `authorization_code` + PKCE: For public clients without a client secret
-     *     - `client_credentials`: Authenticate as your application (server-to-server)
+     *
+     *     Every access token acts on behalf of the user who authorized it. Application-only
+     *     (`client_credentials`) tokens are not supported.
      *
      *     **PKCE Support:** For public clients (mobile apps, SPAs), use PKCE:
      *     1. Generate a random `code_verifier` (43-128 chars, alphanumeric + `-._~`)
@@ -115,8 +117,9 @@ export interface paths {
     /**
      * Get a presigned upload URL
      * @description Returns presigned S3 PUT URLs for direct file upload. Use this to upload
-     *     files (images, attachments) without sending them through the API server.
-     *     Supports up to 50 files per request.
+     *     files (images, text, attachments) without sending them through the API
+     *     server. Supports up to 50 files per request. Plain text and Markdown
+     *     files become Text blocks with the file's contents.
      *
      *     **Upload flow:**
      *     1. Call this endpoint with an array of files (filename + content type)
@@ -157,6 +160,9 @@ export interface paths {
      *     Specify target channels using either `channels` (preferred) or `channel_ids` (legacy), but not both.
      *     The `channels` form allows per-channel position and connection metadata.
      *
+     *     Set `silent` to `true` to create connections without posting activity to the feed,
+     *     including when URL processing completes. Defaults to `false`.
+     *
      *     **Authentication required.**
      */
     post: operations["createBlock"];
@@ -184,6 +190,8 @@ export interface paths {
      *     Designed for import use cases such as migrating from other services
      *     or re-importing Are.na exports.
      *
+     *     Batch imports are silent and do not post activity to the feed.
+     *
      *     Each block in the `blocks` array follows the same format as single block
      *     creation. Blocks are processed sequentially in the background and partial
      *     success is supported — if some blocks fail, the successful ones are still
@@ -192,11 +200,10 @@ export interface paths {
      *     **Limits:**
      *     - Maximum 50 blocks per request
      *     - Maximum 20 channels per request
-     *     - All channels must be **private**
      *
      *     **Batch results are available for 24 hours after submission.**
      *
-     *     **⚠️ Premium Only**: This endpoint requires a Premium subscription.
+     *     **⚠️ Plus Plus Only**: This endpoint requires the Plus Plus tier (formerly called Supporter; reported as `supporter` in `tier`).
      */
     post: operations["batchCreateBlocks"];
     delete?: never;
@@ -219,7 +226,7 @@ export interface paths {
      *
      *     Batch results are available for 24 hours after submission.
      *
-     *     **⚠️ Premium Only**: This endpoint requires a Premium subscription.
+     *     **⚠️ Plus Plus Only**: This endpoint requires the Plus Plus tier (formerly called Supporter; reported as `supporter` in `tier`).
      */
     get: operations["getBatchStatus"];
     put?: never;
@@ -399,6 +406,9 @@ export interface paths {
      *
      *     Specify target channels using either `channels` (preferred) or `channel_ids` (legacy), but not both.
      *     The `channels` form allows per-channel position and connection metadata.
+     *
+     *     Set `silent` to `true` to create connections without posting activity to the feed,
+     *     including when a processing block becomes available. Defaults to `false`.
      *
      *     **Authentication required.**
      */
@@ -675,6 +685,10 @@ export interface paths {
      * @description Returns paginated contents (blocks and channels) created by a user.
      *     Uses the search API to find all content added by the specified user.
      *     Respects visibility rules and user permissions.
+     *
+     *     Pagination is limited to the first 10,000 results: a page that starts beyond
+     *     that returns `400`, and `total_count` is capped at 10,000. Use `type` to narrow
+     *     larger result sets.
      */
     get: operations["getUserContents"];
     put?: never;
@@ -1029,6 +1043,10 @@ export interface paths {
      * @description Returns paginated contents (blocks and channels) created by a group.
      *     Uses the search API to find all content added by the specified group.
      *     Respects visibility rules and user permissions.
+     *
+     *     Pagination is limited to the first 10,000 results: a page that starts beyond
+     *     that returns `400`, and `total_count` is capped at 10,000. Use `type` to narrow
+     *     larger result sets.
      */
     get: operations["getGroupContents"];
     put?: never;
@@ -1073,6 +1091,10 @@ export interface paths {
      *
      *     **⚠️ Premium Only**: This endpoint requires a Premium subscription.
      *
+     *     **Pagination limit:** Only the first 10,000 results can be paged through. A page
+     *     that starts beyond that returns `400`, and `total_count` is capped at 10,000.
+     *     Narrow larger result sets with `type`, `scope`, or the ID and metadata filters.
+     *
      *     **Examples:**
      *     - Simple: `/v3/search?query=brutalism`
      *     - Images only: `/v3/search?query=architecture&type=Image`
@@ -1080,6 +1102,8 @@ export interface paths {
      *     - In a channel: `/v3/search?query=design&channel_id=12345`
      *     - By a user: `/v3/search?query=*&user_id=456`
      *     - PDFs sorted by date: `/v3/search?query=*&ext=pdf&sort=created_at_desc`
+     *     - Exact metadata: `/v3/search?query=architecture&metadata[status]=reviewed`
+     *     - Multiple metadata values: `/v3/search?metadata[status][]=reviewed&metadata[status][]=approved`
      */
     get: operations["search"];
     put?: never;
@@ -1183,7 +1207,7 @@ export interface components {
            *       "supporter": {
            *         "read_minute": 600,
            *         "write_minute": 120,
-           *         "write_hour": 4000
+           *         "write_hour": 3000
            *       }
            *     }
            */
@@ -1682,7 +1706,7 @@ export interface components {
      * @description Denotes plan or other distinction:
      *     - `staff`: Are.na staff member
      *     - `investor`: Investor
-     *     - `supporter`: Supporter subscriber
+     *     - `supporter`: Plus Plus subscriber (formerly called Supporter; wire value kept as `supporter` for backwards compatibility)
      *     - `premium`: Premium subscriber
      * @enum {string}
      */
@@ -1692,7 +1716,7 @@ export interface components {
      *     - `guest`: Unauthenticated user
      *     - `free`: Free account
      *     - `premium`: Premium subscriber
-     *     - `supporter`: Supporter tier
+     *     - `supporter`: Plus Plus tier (formerly called Supporter; equivalent to Plus Plus and includes staff and investors; wire value kept as `supporter` for backwards compatibility)
      * @enum {string}
      */
     UserTier: "guest" | "free" | "premium" | "supporter";
@@ -1800,6 +1824,7 @@ export interface components {
       | "eps"
       | "epub"
       | "fla"
+      | "flac"
       | "gif"
       | "h264"
       | "heic"
@@ -1813,10 +1838,14 @@ export interface components {
       | "kmz"
       | "latex"
       | "m4a"
+      | "m4v"
       | "ma"
+      | "markdown"
       | "mb"
+      | "md"
       | "mid"
       | "midi"
+      | "mkv"
       | "mov"
       | "mp3"
       | "mp4"
@@ -1853,6 +1882,8 @@ export interface components {
       | "webm"
       | "webp"
       | "wma"
+      | "woff"
+      | "woff2"
       | "xls"
       | "xlsx"
       | "xlt";
@@ -3206,7 +3237,7 @@ export interface operations {
            * @description The OAuth 2.0 grant type
            * @enum {string}
            */
-          grant_type: "authorization_code" | "client_credentials";
+          grant_type: "authorization_code";
           /** @description Your application's client ID (required for all grant types) */
           client_id?: string;
           /** @description Your application's client secret (required for confidential clients, omit for PKCE) */
@@ -3433,8 +3464,13 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["BlockInput"] &
-          (
+        "application/json": components["schemas"]["BlockInput"] & {
+          /**
+           * @description Create all connections without posting activity to the feed.
+           * @default false
+           */
+          silent?: boolean;
+        } & (
             | {
                 channel_ids: components["schemas"]["ChannelIds"];
                 /**
@@ -3505,7 +3541,7 @@ export interface operations {
       };
       400: components["responses"]["BadRequestResponse"];
       401: components["responses"]["UnauthorizedResponse"];
-      /** @description Forbidden — requires Premium subscription, or cannot add to one or more channels */
+      /** @description Forbidden — requires Plus Plus tier (formerly Supporter), or cannot add to one or more channels */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3609,6 +3645,17 @@ export interface operations {
            * @example A descriptive alt text for accessibility
            */
           alt_text?: string;
+          /**
+           * Format: uri
+           * @description Image URL (http or https) to use as the block's cover (replaces its screenshot/thumbnail).
+           *     Supported for Link, Attachment, and Embed blocks, and requires Are.na Premium;
+           *     otherwise returns 403. Omit to leave the cover unchanged.
+           *
+           *     The image is replaced in the background: the response returns the block in the
+           *     `processing` state, and its image updates once processing completes.
+           * @example https://example.com/cover.jpg
+           */
+          cover_url?: string;
           /**
            * @description Custom key-value metadata. Uses merge semantics: new keys are added,
            *     existing keys are updated, keys set to null are removed.
@@ -3970,6 +4017,11 @@ export interface operations {
           connectable_id: number;
           /** @description Type of the connectable. */
           connectable_type: components["schemas"]["ConnectableType"];
+          /**
+           * @description Create all connections without posting activity to the feed.
+           * @default false
+           */
+          silent?: boolean;
         } & (
           | {
               channel_ids: components["schemas"]["ChannelIds"];
@@ -4515,6 +4567,7 @@ export interface operations {
           "application/json": components["schemas"]["ConnectableListResponse"];
         };
       };
+      400: components["responses"]["BadRequestResponse"];
       401: components["responses"]["UnauthorizedResponse"];
       403: components["responses"]["ForbiddenResponse"];
       404: components["responses"]["NotFoundResponse"];
@@ -5267,6 +5320,7 @@ export interface operations {
           "application/json": components["schemas"]["ConnectableListResponse"];
         };
       };
+      400: components["responses"]["BadRequestResponse"];
       401: components["responses"]["UnauthorizedResponse"];
       403: components["responses"]["ForbiddenResponse"];
       404: components["responses"]["NotFoundResponse"];
@@ -5369,6 +5423,22 @@ export interface operations {
          *     ]
          */
         ext?: components["schemas"]["FileExtension"][];
+        /**
+         * @description Filter blocks and channels by exact custom metadata key/value pairs.
+         *     Different keys are combined with AND. Multiple values for one key
+         *     are combined with OR. Keys may contain only letters, numbers, and
+         *     underscores. Up to 10 keys and 20 values per key are accepted.
+         * @example {
+         *       "status": [
+         *         "reviewed",
+         *         "approved"
+         *       ],
+         *       "source": "museum_import"
+         *     }
+         */
+        metadata?: {
+          [key: string]: string | string[];
+        };
         /**
          * @description Sort by relevance, date, name, or popularity. Defaults to `score_desc`.
          *     Use `random` with `seed` for reproducible random ordering.

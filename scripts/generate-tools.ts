@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync, execSync } from "node:child_process";
 import { jsonSchemaToZodString } from "../src/lib/json-schema-to-zod";
+import { userAgent } from "../src/identity";
 
 import { generateOutputSchemas } from "./output-schemas";
 
@@ -318,7 +319,15 @@ function main() {
       ? readFileSync(SPEC_PATH, "utf-8")
       : execFileSync(
           "curl",
-          ["--fail", "--silent", "--show-error", "--location", SPEC_URL],
+          [
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--user-agent",
+            userAgent,
+            SPEC_URL,
+          ],
           {
             encoding: "utf-8",
           },
@@ -363,15 +372,24 @@ function main() {
   );
   lines.push(`import { outputSchemas } from "./output-schemas";`);
   lines.push(``);
+  // Share the API's filter types and limits with searchAndConnect.
+  const search = tools.find((tool) => tool.operationId === "search");
+  if (search) {
+    lines.push(
+      `export const searchInputSchema = {\n${search.zodFields.join(",\n")}\n};`,
+    );
+  }
   lines.push(
     `export function registerGeneratedTools(server: ToolRegistry): void {`,
   );
 
   for (const tool of tools) {
     const schemaInner =
-      tool.zodFields.length > 0
-        ? `{\n${tool.zodFields.join(",\n")}\n  }`
-        : "{}";
+      tool === search
+        ? "searchInputSchema"
+        : tool.zodFields.length > 0
+          ? `{\n${tool.zodFields.join(",\n")}\n  }`
+          : "{}";
 
     const desc =
       tool.summary + (tool.description ? ` — ${tool.description}` : "");

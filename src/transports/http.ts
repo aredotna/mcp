@@ -5,6 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { createMcpServer } from "../server";
 import { oauthRoutes } from "../auth/routes";
+import { serverInfo } from "../identity";
 
 interface Env {
   ARENA_ACCESS_TOKEN?: string;
@@ -20,8 +21,7 @@ app.use("*", cors());
 
 app.get("/", (c) => {
   return c.json({
-    name: "@aredotna/mcp",
-    version: "0.1.0",
+    ...serverInfo,
     transport: "streamable-http",
     endpoint: "/mcp",
     url: "https://mcp.are.na/mcp",
