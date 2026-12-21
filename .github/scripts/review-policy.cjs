@@ -43,9 +43,7 @@ async function reviewDecision({ pull, reviews, canReview }) {
 async function run({ github, context, core }) {
   const repo = context.repo;
   const defaultBranch = context.payload.repository.default_branch;
-  const requested =
-    context.payload.pull_request?.number ??
-    context.payload.inputs?.pull_request_number;
+  const requested = context.payload.inputs?.pull_request_number;
   const pulls = requested
     ? [
         (
